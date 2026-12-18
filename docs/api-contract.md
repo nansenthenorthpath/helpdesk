@@ -44,3 +44,4 @@ New tickets: status `NEW`, priority `NORMAL`, channel `WEB`, group = the default
 
 ## Seeded logins (password `password123`)
 `admin@helpdesk.local`, `lead1@helpdesk.local` … `lead3@…`, `agent1@helpdesk.local` … `agent15@…`
+Demo accounts with the same password, all in the default group: `demo.admin@helpdesk.local`, `demo.lead@helpdesk.local`, `demo.agent@helpdesk.local`.

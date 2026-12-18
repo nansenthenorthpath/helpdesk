@@ -19,6 +19,28 @@ async function inChunks<T>(rows: T[], insert: (chunk: T[]) => Promise<unknown>) 
   for (let i = 0; i < rows.length; i += 2_000) await insert(rows.slice(i, i + 2_000));
 }
 
+async function ensureDemoAccounts() {
+  const group = await prisma.group.findFirstOrThrow({ where: { isDefault: true } });
+  const passwordHash = await bcrypt.hash('password123', 10);
+  for (const role of ['ADMIN', 'LEAD', 'AGENT'] as const) {
+    const email = `demo.${role.toLowerCase()}@helpdesk.local`;
+    await prisma.user.upsert({
+      where: { email },
+      update: {},
+      create: {
+        email,
+        name: `Demo ${role.toLowerCase()}`,
+        role,
+        passwordHash,
+        availability: 'AVAILABLE',
+        ...(role !== 'ADMIN' && {
+          memberships: { create: { groupId: group.id, role: role === 'LEAD' ? 'LEAD' : 'MEMBER' } },
+        }),
+      },
+    });
+  }
+}
+
 async function main() {
   if ((await prisma.user.count()) > 0) return console.log('Seed skipped: data already present');
 
@@ -148,4 +170,6 @@ async function main() {
   console.log(`Seeded ${groups.length} groups, 19 users, ${CUSTOMERS} customers, ${TICKETS} tickets`);
 }
 
-await main().finally(() => prisma.$disconnect());
+await main()
+  .then(ensureDemoAccounts)
+  .finally(() => prisma.$disconnect());
