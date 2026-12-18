@@ -1,18 +1,19 @@
 import { Module } from '@nestjs/common';
+import { AppController } from './app.controller.js';
+import { AppService } from './app.service.js';
 import { ConfigModule } from '@nestjs/config';
-import { configSections, validateEnv } from './config/index.js';
-import { DatabaseModule } from './infra/database/index.js';
+import { validateEnv } from './config/env.validation.js';
+import { appConfig } from './config/app.config.js';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      cache: true,
-      envFilePath: ['.env'],
-      load: configSections,
       validate: validateEnv,
+      load: [appConfig],
     }),
-    DatabaseModule,
   ],
+  controllers: [AppController],
+  providers: [AppService],
 })
 export class AppModule {}

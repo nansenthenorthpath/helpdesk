@@ -1,1 +1,1 @@
-export {};
+export { TicketPage } from './TicketPage';

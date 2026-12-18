@@ -2,8 +2,14 @@
   "name": "helpdesk",
   "private": true,
   "scripts": {
-    "dev:api": "pnpm --filter api start:dev",
+    "dev:api": "pnpm --filter api-helpdesk start:dev",
     "dev:web": "pnpm --filter web dev",
-    "build": "pnpm -r build"
+    "db:up": "docker compose up -d postgres redis mailpit",
+    "db:migrate": "pnpm --filter api-helpdesk db:migrate",
+    "db:seed": "pnpm --filter api-helpdesk db:seed",
+    "test": "node scripts/check-boundaries.mjs && pnpm -r test",
+    "test:api": "pnpm --filter api-helpdesk test:e2e",
+    "build": "pnpm -r build",
+    "up": "docker compose up --build"
   }
 }

@@ -1,5 +1,20 @@
 name: helpdesk
 
+x-api-env: &api-env
+  NODE_ENV: production
+  PORT: 3000
+  DATABASE_URL: postgresql://helpdesk:helpdesk@postgres:5432/helpdesk
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+  JWT_SECRET: ${JWT_SECRET:-local-compose-only-secret-do-not-use-in-prod}
+  JWT_EXPIRES_IN: 1h
+  MAIL_TRANSPORT: smtp
+  SMTP_HOST: mailpit
+  SMTP_PORT: 1025
+  MAIL_FROM: support@helpdesk.local
+  INBOUND_WEBHOOK_SECRET: ${INBOUND_WEBHOOK_SECRET:-local-compose-only-inbound-secret}
+  SLA_WARNING_PERCENT: 80
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -32,6 +47,37 @@ services:
     ports:
       - "1025:1025"
       - "8025:8025"
+
+  migrate:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    image: helpdesk-api
+    command: sh -c "pnpm db:migrate && pnpm db:seed"
+    environment: *api-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: helpdesk-api
+    environment: *api-env
+    ports:
+      - "127.0.0.1:3100:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      - api
 
 volumes:
   pgdata:

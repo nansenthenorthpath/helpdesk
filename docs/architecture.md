@@ -1,50 +1,46 @@
-# Helpdesk — Architecture
+# Helpdesk architecture
 
 ## Style
-Modular monolith (NestJS) + the same codebase running BullMQ workers. pnpm monorepo:
+Modular monolith: one NestJS deployable (HTTP, WebSocket, queue workers, scheduler), one PostgreSQL, Redis for queues, a React SPA. A single team and ~20k tickets give no reason to split services; strict module boundaries keep extraction possible.
 
+## Context
 ```
-apps/api      NestJS backend (HTTP, WebSocket, queues, scheduler)
-apps/web      React + Vite + TanStack Query
-packages/shared  roles, enums, shared types
-docs/         architecture, ADRs
+browser ──► web (nginx, React) ──/api──► api (NestJS) ──► PostgreSQL
+mail provider ──signed webhook──────────►     │      ──► Redis (BullMQ)
+                                              └──────► Mailpit (SMTP)
 ```
-
-Why: one team, one PostgreSQL, 20k tickets seed — a single deployable is plenty. Boundaries are kept strict so `mail` or `sla` workers can be extracted later.
 
 ## Backend layout (`apps/api/src`)
-
 ```
-app/            AppModule wiring, Swagger, bootstrap
-config/         typed config sections (db, jwt, mail, redis, sla) + env validation
-common/         decorators, guards, pipes, interceptors, filters, middleware, errors (no domain imports)
-infra/          database, queue, cache, clock (CLOCK token), request-context (no domain imports)
-modules/<name>/ controllers, services, domain, repositories, dto, events, <name>.module.ts, index.ts
+app/setup.ts            versioning, CORS, Swagger (shared by main.ts and tests)
+config/                 env validation and typed sections
+common/                 decorators, guards, pipes, interceptors, filters, middleware, errors
+infra/                  database, queue, cache, clock, request-context
+modules/<name>/
+  <name>.module.ts  <name>.controller.ts  <name>.service.ts  <name>.repository.ts
+  dto/  index.ts
 ```
+Flat modules with suffixed files; add a subfolder only past about 12 files.
 
-Modules: auth, users, groups, tickets, messages, routing, sla, macros, notifications, mail, realtime, reports, audit, health.
-
-## Dependency rules
-- `modules` → `infra`, `common`, `config`. Never the reverse.
-- Other modules import only from `modules/<x>/index.ts`.
-- Side effects (sla, notifications, audit, mail, realtime) subscribe to `tickets` domain events; `tickets` does not call them.
-- Events are emitted only after the DB transaction commits.
+## Dependency rules (checked by `pnpm test` → `scripts/check-boundaries.mjs`)
+- `modules` may use `infra`, `common`, `config`; never the reverse.
+- A module is imported only through its `index.ts` or `*.module.ts`. No cycles.
+- `sla`, `notifications`, `audit`, `mail`, `realtime` subscribe to ticket events; `tickets` never calls them.
 
 ```mermaid
 graph TD
-  tickets --> users & groups & routing & messages
-  routing --> groups
-  sla -. events .-> tickets
-  notifications -. events .-> tickets
-  audit -. events .-> tickets
-  mail -. events .-> tickets
-  realtime -. events .-> tickets
-  reports --> tickets
   auth --> users
+  tickets --> groups & routing & messages
+  routing --> groups
+  sla & notifications & audit & mail & realtime -. events .-> tickets
+  reports --> tickets
 ```
 
 ## Frontend layout (`apps/web/src`)
-`app/` (router, providers), `features/<feature>/{components,hooks,api,model,pages}` with `index.ts` as public API, `shared/{ui,api-client,socket,lib}`. No root `components/` or `pages/`.
+`app/` wiring, `features/{auth,tickets,ticket-detail,customer-portal}` with a public `index.ts`, `shared/{api-client,ui}`.
 
-## Open decisions
-- ORM: Prisma vs TypeORM (ADR-001 to write).
+## Data
+Schema: `apps/api/prisma/schema.prisma`. The database itself enforces case-insensitive unique emails, sequential ticket numbers (gaps possible after rollbacks), one default group, one CSAT rating per ticket, unique inbound and outbound mail keys, value ranges and the ticket status transitions.
+
+## Not built yet
+SLA timers, queues, inbound and outbound mail, auto-assignment, WebSocket, macros, merge, CSAT flow, reports, settings screens.

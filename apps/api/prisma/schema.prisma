@@ -1,8 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -28,43 +23,90 @@ enum GroupMemberRole {
   LEAD
 }
 
+enum TicketStatus {
+  NEW
+  OPEN
+  PENDING
+  ON_HOLD
+  SOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum TicketChannel {
+  EMAIL
+  WEB
+}
+
+enum AuthorType {
+  CUSTOMER
+  AGENT
+  SYSTEM
+}
+
+enum MessageType {
+  PUBLIC
+  INTERNAL
+}
+
+enum EmailStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
 model User {
-  id             String        @id @default(uuid()) @db.Uuid
-  email          String        @unique @db.Citext
+  id             String         @id @default(uuid()) @db.Uuid
+  email          String         @unique @db.Citext
   name           String
-  passwordHash   String        @map("password_hash")
+  passwordHash   String         @map("password_hash")
   role           UserRole
-  availability   Availability  @default(AWAY)
-  maxOpenTickets Int           @default(10) @map("max_open_tickets")
-  lastAssignedAt DateTime?     @map("last_assigned_at") @db.Timestamptz(3)
-  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  availability   Availability   @default(AWAY)
+  maxOpenTickets Int            @default(10) @map("max_open_tickets")
+  lastAssignedAt DateTime?      @map("last_assigned_at") @db.Timestamptz(3)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   memberships    GroupMember[]
+  tickets        Ticket[]
+  messages       Message[]
+  notifications  Notification[]
+  auditEntries   AuditLog[]
 
   @@map("users")
 }
 
 model Customer {
-  id        String   @id @default(uuid()) @db.Uuid
-  email     String   @unique @db.Citext
-  name      String
-  locale    String   @default("uk")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id          String       @id @default(uuid()) @db.Uuid
+  email       String       @unique @db.Citext
+  name        String
+  locale      String       @default("uk")
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  tickets     Ticket[]
+  messages    Message[]
+  loginTokens LoginToken[]
 
   @@map("customers")
 }
 
 model Group {
-  id        String              @id @default(uuid()) @db.Uuid
-  name      String              @unique
-  timezone  String
-  isDefault Boolean             @default(false) @map("is_default")
-  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
-  members   GroupMember[]
-  schedule  GroupWorkingHours[]
-  holidays  GroupHoliday[]
+  id           String              @id @default(uuid()) @db.Uuid
+  name         String              @unique
+  timezone     String
+  isDefault    Boolean             @default(false) @map("is_default")
+  slaPolicyId  String?             @map("sla_policy_id") @db.Uuid
+  slaPolicy    SlaPolicy?          @relation(fields: [slaPolicyId], references: [id])
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  members      GroupMember[]
+  workingHours GroupWorkingHours[]
+  holidays     GroupHoliday[]
+  tickets      Ticket[]
+  routingRules RoutingRule[]
 
   @@map("groups")
 }
@@ -82,14 +124,13 @@ model GroupMember {
 }
 
 model GroupWorkingHours {
-  id       String @id @default(uuid()) @db.Uuid
   groupId  String @map("group_id") @db.Uuid
   weekday  Int
   startMin Int    @map("start_min")
   endMin   Int    @map("end_min")
   group    Group  @relation(fields: [groupId], references: [id], onDelete: Cascade)
 
-  @@unique([groupId, weekday])
+  @@id([groupId, weekday])
   @@map("group_working_hours")
 }
 
@@ -101,4 +142,203 @@ model GroupHoliday {
 
   @@id([groupId, date])
   @@map("group_holidays")
+}
+
+model SlaPolicy {
+  id      String      @id @default(uuid()) @db.Uuid
+  name    String      @unique
+  targets SlaTarget[]
+  groups  Group[]
+
+  @@map("sla_policies")
+}
+
+model SlaTarget {
+  policyId             String         @map("policy_id") @db.Uuid
+  priority             TicketPriority
+  firstResponseMinutes Int            @map("first_response_minutes")
+  resolutionMinutes    Int            @map("resolution_minutes")
+  policy               SlaPolicy      @relation(fields: [policyId], references: [id], onDelete: Cascade)
+
+  @@id([policyId, priority])
+  @@map("sla_targets")
+}
+
+model Ticket {
+  id                    String         @id @default(uuid()) @db.Uuid
+  number                Int            @unique @default(autoincrement())
+  subject               String
+  status                TicketStatus   @default(NEW)
+  priority              TicketPriority @default(NORMAL)
+  channel               TicketChannel  @default(WEB)
+  category              String?
+  tags                  String[]       @default([])
+  customerId            String         @map("customer_id") @db.Uuid
+  customer              Customer       @relation(fields: [customerId], references: [id])
+  groupId               String         @map("group_id") @db.Uuid
+  group                 Group          @relation(fields: [groupId], references: [id])
+  assigneeId            String?        @map("assignee_id") @db.Uuid
+  assignee              User?          @relation(fields: [assigneeId], references: [id])
+  mergedIntoId          String?        @map("merged_into_id") @db.Uuid
+  mergedInto            Ticket?        @relation("Merge", fields: [mergedIntoId], references: [id])
+  mergedTickets         Ticket[]       @relation("Merge")
+  previousTicketId      String?        @map("previous_ticket_id") @db.Uuid
+  previousTicket        Ticket?        @relation("FollowUp", fields: [previousTicketId], references: [id])
+  followUps             Ticket[]       @relation("FollowUp")
+  firstResponseDueAt    DateTime?      @map("first_response_due_at") @db.Timestamptz(3)
+  resolutionDueAt       DateTime?      @map("resolution_due_at") @db.Timestamptz(3)
+  slaPausedAt           DateTime?      @map("sla_paused_at") @db.Timestamptz(3)
+  firstResponseBreached Boolean        @default(false) @map("first_response_breached")
+  resolutionBreached    Boolean        @default(false) @map("resolution_breached")
+  firstRespondedAt      DateTime?      @map("first_responded_at") @db.Timestamptz(3)
+  solvedAt              DateTime?      @map("solved_at") @db.Timestamptz(3)
+  closedAt              DateTime?      @map("closed_at") @db.Timestamptz(3)
+  createdAt             DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  messages              Message[]
+  csat                  CsatRating?
+  auditEntries          AuditLog[]
+  notifications         Notification[]
+
+  @@index([groupId, status, priority, createdAt])
+  @@index([assigneeId, status])
+  @@index([customerId, createdAt])
+  @@index([status, updatedAt])
+  @@map("tickets")
+}
+
+model Message {
+  id               String       @id @default(uuid()) @db.Uuid
+  ticketId         String       @map("ticket_id") @db.Uuid
+  ticket           Ticket       @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorType       AuthorType   @map("author_type")
+  authorUserId     String?      @map("author_user_id") @db.Uuid
+  authorUser       User?        @relation(fields: [authorUserId], references: [id])
+  authorCustomerId String?      @map("author_customer_id") @db.Uuid
+  authorCustomer   Customer?    @relation(fields: [authorCustomerId], references: [id])
+  type             MessageType  @default(PUBLIC)
+  body             String
+  emailMessageId   String?      @unique @map("email_message_id")
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  attachments      Attachment[]
+
+  @@index([ticketId, createdAt])
+  @@map("messages")
+}
+
+model Attachment {
+  id         String   @id @default(uuid()) @db.Uuid
+  messageId  String   @map("message_id") @db.Uuid
+  message    Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  fileName   String   @map("file_name")
+  mimeType   String   @map("mime_type")
+  sizeBytes  Int      @map("size_bytes")
+  storageKey String   @unique @map("storage_key")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([messageId])
+  @@map("attachments")
+}
+
+model RoutingRule {
+  id          String          @id @default(uuid()) @db.Uuid
+  name        String
+  position    Int             @unique
+  keywords    String[]        @default([])
+  category    String?
+  emailDomain String?         @map("email_domain")
+  groupId     String          @map("group_id") @db.Uuid
+  group       Group           @relation(fields: [groupId], references: [id])
+  setPriority TicketPriority? @map("set_priority")
+  addTags     String[]        @default([]) @map("add_tags")
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("routing_rules")
+}
+
+model Macro {
+  id        String        @id @default(uuid()) @db.Uuid
+  name      String        @unique
+  body      String
+  setStatus TicketStatus? @map("set_status")
+  addTag    String?       @map("add_tag")
+  setGroup  String?       @map("set_group_id") @db.Uuid
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("macros")
+}
+
+model CsatRating {
+  id        String    @id @default(uuid()) @db.Uuid
+  ticketId  String    @unique @map("ticket_id") @db.Uuid
+  ticket    Ticket    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  rating    Int?
+  comment   String?
+  ratedAt   DateTime? @map("rated_at") @db.Timestamptz(3)
+
+  @@map("csat_ratings")
+}
+
+model LoginToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  customerId String    @map("customer_id") @db.Uuid
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique @map("token_hash")
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt     DateTime? @map("used_at") @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("login_tokens")
+}
+
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  ticketId  String   @map("ticket_id") @db.Uuid
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  actorId   String?  @map("actor_id") @db.Uuid
+  actor     User?    @relation(fields: [actorId], references: [id])
+  action    String
+  changes   Json     @default("{}")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([ticketId, createdAt])
+  @@map("audit_log")
+}
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ticketId  String    @map("ticket_id") @db.Uuid
+  ticket    Ticket    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  type      String
+  readAt    DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([userId, ticketId, type])
+  @@map("notifications")
+}
+
+model InboundEmail {
+  messageId  String   @id @map("message_id")
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+
+  @@map("inbound_emails")
+}
+
+model OutboxEmail {
+  id        String      @id @default(uuid()) @db.Uuid
+  dedupeKey String      @unique @map("dedupe_key")
+  recipient String
+  template  String
+  payload   Json
+  status    EmailStatus @default(PENDING)
+  attempts  Int         @default(0)
+  sentAt    DateTime?   @map("sent_at") @db.Timestamptz(3)
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+  @@map("outbox_emails")
 }
