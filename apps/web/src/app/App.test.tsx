@@ -81,6 +81,21 @@ describe('web', () => {
     expect(auth).toBe('Bearer jwt');
   });
 
+  it('signs in with one click on a demo account', async () => {
+    let sent: unknown;
+    server.use(
+      http.post('*/api/v1/auth/login', async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({ accessToken: 'jwt', user });
+      }),
+      http.get('*/api/v1/tickets', () => page([ticket])),
+    );
+    const actor = open('/login');
+    await actor.click(screen.getByRole('button', { name: 'Sign in as lead' }));
+    expect(await screen.findByText('HD-000001')).toBeTruthy();
+    expect(sent).toEqual({ email: 'demo.lead@helpdesk.local', password: 'password123' });
+  });
+
   it('shows the empty state', async () => {
     server.use(http.get('*/api/v1/tickets', () => page([])));
     open('/tickets', true);
