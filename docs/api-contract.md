@@ -22,6 +22,7 @@ The web UI and `apps/api/test/step*.e2e-spec.ts` are written against this file. 
 | POST `/v1/tickets/:ref/messages` `{body,type}` | staff | 201 `Message` | 400, 404 |
 | PATCH `/v1/tickets/:ref/status` `{status}` | staff | 200 `Ticket` | 409 `INVALID_STATUS_TRANSITION` |
 | PATCH `/v1/tickets/:ref/priority` `{priority}` | staff | 200 `Ticket` | 400, 404 |
+| PATCH `/v1/tickets/:ref/assignee` `{assigneeId}` | LEAD, ADMIN | 200 `Ticket` (`NEW` becomes `OPEN`) | 403, 404 |
 
 `:ref` is the UUID or the number `HD-000123`.
 
